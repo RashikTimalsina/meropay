@@ -24,3 +24,8 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration: ${JWT_EXPIRATION}
+
+khalti:
+  secret-key: ${KHALTI_SECRET_KEY}
+  verify-url: https://dev.khalti.com/api/v2/epayment/lookup/
+  initiate-url: https://dev.khalti.com/api/v2/epayment/initiate/
