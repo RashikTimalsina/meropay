@@ -46,7 +46,7 @@ public class WalletService {
     @Transactional(readOnly = true)
     public WalletResponse getMyWallet(String email) {
         Wallet wallet = walletRepository.findByUserEmail(email)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
         return mapToResponse(wallet);
     }
 
