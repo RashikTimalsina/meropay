@@ -30,11 +30,11 @@ public class TransactionService {
     @Transactional
     public TransactionResponse transfer(String senderEmail, TransferRequest request) {
         Wallet senderWallet = walletRepository.findByUserEmail(senderEmail)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
 
         Wallet receiverWallet = walletRepository
                 .findByWalletNumber(request.getReceiverWalletNumber())
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS,
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND,
                         "Receiver wallet not found"));
 
         if (senderWallet.getWalletNumber()
@@ -78,7 +78,7 @@ public class TransactionService {
     public Page<TransactionResponse> getMyTransactions(
             String email, Pageable pageable) {
         Wallet wallet = walletRepository.findByUserEmail(email)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
         return transactionRepository
                 .findAllByWalletId(wallet.getId(), pageable)
                 .map(this::mapToResponse);

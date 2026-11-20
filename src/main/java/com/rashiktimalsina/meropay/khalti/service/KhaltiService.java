@@ -48,7 +48,7 @@ public class KhaltiService {
 
     public KhaltiInitiateResponse initiateTopUp(String email, TopUpRequest request) {
         Wallet wallet = walletRepository.findByUserEmail(email)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
 
         // Khalti amount is in paisa (1 Rs = 100 paisa)
         long amountInPaisa = request.getAmount()
@@ -113,7 +113,7 @@ public class KhaltiService {
                 .filter(w -> w.getWalletNumber().equals(
                         extractWalletFromPidx(pidx)))
                 .findFirst()
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
 
         BigDecimal amount = BigDecimal.valueOf(verifyResponse.getAmount())
                 .divide(BigDecimal.valueOf(100));

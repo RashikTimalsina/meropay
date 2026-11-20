@@ -13,6 +13,7 @@ public enum ErrorCode {
     INVALID_CREDENTIALS("Invalid credentials", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED("Unauthorized access", HttpStatus.UNAUTHORIZED),
 
+    WALLET_NOT_FOUND("Wallet not found", HttpStatus.NOT_FOUND),
     WALLET_ALREADY_EXISTS("Wallet already exists", HttpStatus.CONFLICT),
     INSUFFICIENT_BALANCE("Insufficient wallet balance", HttpStatus.BAD_REQUEST),
 

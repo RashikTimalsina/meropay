@@ -55,7 +55,7 @@ public class AdminService {
 
     public WalletResponse getUserWallet(Long userId) {
         Wallet wallet = walletRepository.findByUserId(userId)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
         return mapWalletToResponse(wallet);
     }
 
@@ -73,7 +73,7 @@ public class AdminService {
     @Transactional
     public String toggleWalletStatus(Long walletId) {
         Wallet wallet = walletRepository.findById(walletId)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_ALREADY_EXISTS));
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
         wallet.setActive(!wallet.isActive());
         walletRepository.save(wallet);
         String status = wallet.isActive() ? "activated" : "deactivated";
