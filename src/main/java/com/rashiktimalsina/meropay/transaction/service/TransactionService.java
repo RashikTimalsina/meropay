@@ -29,20 +29,28 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse transfer(String senderEmail, TransferRequest request) {
-        Wallet senderWallet = walletRepository.findByUserEmail(senderEmail)
+
+        Long senderId = walletRepository.findIdByUserEmail(senderEmail)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
 
-        Wallet receiverWallet = walletRepository
-                .findByWalletNumber(request.getReceiverWalletNumber())
+        Long receiverId = walletRepository
+                .findIdByWalletNumber(request.getReceiverWalletNumber())
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND,
                         "Receiver wallet not found"));
 
-        if (senderWallet.getWalletNumber()
-                .equals(receiverWallet.getWalletNumber())) {
+        if (senderId.equals(receiverId)) {
             throw new MeroPayException(ErrorCode.INVALID_AMOUNT,
                     "Cannot transfer to your own wallet");
         }
 
+
+        Wallet firstLocked = lockWallet(Math.min(senderId, receiverId));
+        Wallet secondLocked = lockWallet(Math.max(senderId, receiverId));
+
+        Wallet senderWallet = senderId.equals(firstLocked.getId()) ? firstLocked : secondLocked;
+        Wallet receiverWallet = senderWallet == firstLocked ? secondLocked : firstLocked;
+
+        // 3. The balance read here is fresh and nobody else can change it until we commit.
         if (senderWallet.getBalance().compareTo(request.getAmount()) < 0) {
             throw new MeroPayException(ErrorCode.INSUFFICIENT_BALANCE);
         }
@@ -82,6 +90,11 @@ public class TransactionService {
         return transactionRepository
                 .findAllByWalletId(wallet.getId(), pageable)
                 .map(this::mapToResponse);
+    }
+
+    private Wallet lockWallet(Long walletId) {
+        return walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
     }
 
     private String generateReference() {
