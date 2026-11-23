@@ -72,7 +72,8 @@ public class AdminService {
 
     @Transactional
     public String toggleWalletStatus(Long walletId) {
-        Wallet wallet = walletRepository.findById(walletId)
+        // Lock so a stale balance can't overwrite a running transfer.
+        Wallet wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
         wallet.setActive(!wallet.isActive());
         walletRepository.save(wallet);
