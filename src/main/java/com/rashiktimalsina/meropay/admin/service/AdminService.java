@@ -44,15 +44,15 @@ public class AdminService {
         return userRepository.findAll(pageable)
                 .map(user -> UserResponse.builder()
                         .id(user.getId())
-                        .fullName(user.getFullName())
-                        .email(user.getEmail())
-                        .phoneNumber(user.getPhoneNumber())
+
                         .role(user.getRole())
                         .enabled(user.isEnabled())
                         .createdAt(user.getCreatedAt())
                         .build());
     }
 
+    // Keep the DB session open so lazy fields can load.
+    @Transactional(readOnly = true)
     public WalletResponse getUserWallet(Long userId) {
         Wallet wallet = walletRepository.findByUserId(userId)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
@@ -82,12 +82,14 @@ public class AdminService {
         return "Wallet " + wallet.getWalletNumber() + " has been " + status;
     }
 
+    @Transactional(readOnly = true)
     public Page<TransactionResponse> getAllTransactions(Pageable pageable) {
         return transactionRepository.findAll(pageable)
                 .map(this::mapTransactionToResponse);
     }
 
     // Fraud Detection — large amount transactions
+    @Transactional(readOnly = true)
     public List<TransactionResponse> flaggedLargeTransactions() {
         return transactionRepository.findAll().stream()
                 .filter(t -> t.getAmount().compareTo(FRAUD_THRESHOLD) >= 0)
@@ -97,6 +99,7 @@ public class AdminService {
     }
 
     // Fraud Detection — high frequency transactions per wallet
+    @Transactional(readOnly = true)
     public List<WalletResponse> flaggedHighFrequencyWallets() {
         return walletRepository.findAll().stream()
                 .filter(wallet -> {
