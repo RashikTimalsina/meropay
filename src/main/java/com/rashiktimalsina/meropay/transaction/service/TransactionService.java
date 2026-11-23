@@ -52,7 +52,15 @@ public class TransactionService {
         Wallet senderWallet = senderId.equals(firstLocked.getId()) ? firstLocked : secondLocked;
         Wallet receiverWallet = senderWallet == firstLocked ? secondLocked : firstLocked;
 
-        // Balance is fresh here: both wallets are locked until this transaction commits.
+        if (!senderWallet.isActive()) {
+            throw new MeroPayException(ErrorCode.WALLET_INACTIVE,
+                    "Your wallet is inactive. Please contact support.");
+        }
+        if (!receiverWallet.isActive()) {
+            throw new MeroPayException(ErrorCode.WALLET_INACTIVE,
+                    "Receiver wallet cannot receive money");
+        }
+
         if (senderWallet.getBalance().compareTo(request.getAmount()) < 0) {
             throw new MeroPayException(ErrorCode.INSUFFICIENT_BALANCE);
         }

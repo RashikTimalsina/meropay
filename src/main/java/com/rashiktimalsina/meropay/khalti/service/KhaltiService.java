@@ -50,6 +50,11 @@ public class KhaltiService {
         Wallet wallet = walletRepository.findByUserEmail(email)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
 
+        if (!wallet.isActive()) {
+            throw new MeroPayException(ErrorCode.WALLET_INACTIVE,
+                    "Your wallet is inactive. Please contact support.");
+        }
+
         // Khalti amount is in paisa (1 Rs = 100 paisa)
         long amountInPaisa = request.getAmount()
                 .multiply(BigDecimal.valueOf(100))

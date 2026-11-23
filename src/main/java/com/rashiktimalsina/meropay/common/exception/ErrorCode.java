@@ -15,6 +15,7 @@ public enum ErrorCode {
 
     WALLET_NOT_FOUND("Wallet not found", HttpStatus.NOT_FOUND),
     WALLET_ALREADY_EXISTS("Wallet already exists", HttpStatus.CONFLICT),
+    WALLET_INACTIVE("Wallet is inactive", HttpStatus.FORBIDDEN),
     INSUFFICIENT_BALANCE("Insufficient wallet balance", HttpStatus.BAD_REQUEST),
 
     TRANSACTION_FAILED("Transaction failed", HttpStatus.INTERNAL_SERVER_ERROR),
