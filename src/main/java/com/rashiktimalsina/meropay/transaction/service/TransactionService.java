@@ -17,6 +17,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Slf4j
@@ -29,6 +30,7 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse transfer(String senderEmail, TransferRequest request) {
+        validateMoneyScale(request.getAmount());
 
         Long senderId = walletRepository.findIdByUserEmail(senderEmail)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
@@ -50,7 +52,7 @@ public class TransactionService {
         Wallet senderWallet = senderId.equals(firstLocked.getId()) ? firstLocked : secondLocked;
         Wallet receiverWallet = senderWallet == firstLocked ? secondLocked : firstLocked;
 
-        // 3. The balance read here is fresh and nobody else can change it until we commit.
+        // Balance is fresh here: both wallets are locked until this transaction commits.
         if (senderWallet.getBalance().compareTo(request.getAmount()) < 0) {
             throw new MeroPayException(ErrorCode.INSUFFICIENT_BALANCE);
         }
@@ -90,6 +92,13 @@ public class TransactionService {
         return transactionRepository
                 .findAllByWalletId(wallet.getId(), pageable)
                 .map(this::mapToResponse);
+    }
+
+    private void validateMoneyScale(BigDecimal amount) {
+        if (amount == null || amount.scale() > 2) {
+            throw new MeroPayException(ErrorCode.INVALID_AMOUNT,
+                    "Amount can have at most 2 decimal places");
+        }
     }
 
     private Wallet lockWallet(Long walletId) {
