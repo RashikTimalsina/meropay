@@ -45,6 +45,10 @@ public class Transaction {
     @Column(nullable = false, unique = true)
     private String referenceNumber;
 
+    // khalti payment id
+    @Column(unique = true)
+    private String pidx;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
