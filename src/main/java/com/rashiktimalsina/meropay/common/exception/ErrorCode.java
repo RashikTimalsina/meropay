@@ -19,6 +19,9 @@ public enum ErrorCode {
     INSUFFICIENT_BALANCE("Insufficient wallet balance", HttpStatus.BAD_REQUEST),
 
     TRANSACTION_FAILED("Transaction failed", HttpStatus.INTERNAL_SERVER_ERROR),
+    PAYMENT_NOT_FOUND("Payment not found", HttpStatus.NOT_FOUND),
+    PAYMENT_NOT_COMPLETED("Payment not completed", HttpStatus.BAD_REQUEST),
+    PAYMENT_AMOUNT_MISMATCH("Paid amount does not match", HttpStatus.BAD_REQUEST),
     INVALID_AMOUNT("Amount must be greater than zero", HttpStatus.BAD_REQUEST),
 
     VALIDATION_FAILED("Validation failed", HttpStatus.BAD_REQUEST),

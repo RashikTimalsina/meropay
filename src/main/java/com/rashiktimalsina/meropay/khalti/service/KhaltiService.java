@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -46,6 +47,7 @@ public class KhaltiService {
     @Value("${khalti.verify-url}")
     private String verifyUrl;
 
+    // Not @Transactional: keep the PENDING row even if Khalti fails.
     public KhaltiInitiateResponse initiateTopUp(String email, TopUpRequest request) {
         Wallet wallet = walletRepository.findByUserEmail(email)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
@@ -55,95 +57,125 @@ public class KhaltiService {
                     "Your wallet is inactive. Please contact support.");
         }
 
-        // Khalti amount is in paisa (1 Rs = 100 paisa)
-        long amountInPaisa = request.getAmount()
-                .multiply(BigDecimal.valueOf(100))
-                .longValue();
+        // Rs to paisa; fails instead of cutting off decimals.
+        long amountInPaisa = request.getAmount().movePointRight(2).longValueExact();
+
+        // Save PENDING top-up before calling Khalti.
+        String reference = "TOPUP" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 12).toUpperCase();
+        Transaction topUp = transactionRepository.save(Transaction.builder()
+                .senderWallet(wallet)
+                .receiverWallet(wallet)
+                .amount(request.getAmount())
+                .type(TransactionType.TOP_UP)
+                .status(TransactionStatus.PENDING)
+                .remarks("Khalti top-up")
+                .referenceNumber(reference)
+                .build());
 
         KhaltiInitiateRequest khaltiRequest = KhaltiInitiateRequest.builder()
                 .returnUrl("http://localhost:8090/api/v1/khalti/callback")
                 .websiteUrl("http://localhost:8090")
                 .amount(amountInPaisa)
-                .purchaseOrderId(UUID.randomUUID().toString())
+                .purchaseOrderId(reference)
                 .purchaseOrderName("MeroPay Wallet TopUp - " + wallet.getWalletNumber())
                 .build();
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Key " + secretKey);
-
-        HttpEntity<KhaltiInitiateRequest> entity =
-                new HttpEntity<>(khaltiRequest, headers);
-
+        // Ask Khalti for a payment.
+        KhaltiInitiateResponse khaltiResponse;
         try {
-            ResponseEntity<KhaltiInitiateResponse> response = restTemplate.postForEntity(
-                    initiateUrl, entity, KhaltiInitiateResponse.class);
-            log.info("Khalti initiate response: {}", response.getBody());
-            return response.getBody();
+            khaltiResponse = restTemplate.postForEntity(
+                    initiateUrl, new HttpEntity<>(khaltiRequest, khaltiHeaders()),
+                    KhaltiInitiateResponse.class).getBody();
         } catch (Exception e) {
             log.error("Khalti initiate failed: {}", e.getMessage());
+            markFailed(topUp);
             throw new MeroPayException(ErrorCode.TRANSACTION_FAILED,
                     "Failed to initiate payment: " + e.getMessage());
         }
+
+        if (khaltiResponse == null || khaltiResponse.getPidx() == null) {
+            markFailed(topUp);
+            throw new MeroPayException(ErrorCode.TRANSACTION_FAILED,
+                    "Failed to initiate payment");
+        }
+
+        // Save pidx so the callback can find this top-up.
+        topUp.setPidx(khaltiResponse.getPidx());
+        transactionRepository.save(topUp);
+        log.info("Top-up initiated: {} pidx={} amount={}",
+                reference, khaltiResponse.getPidx(), request.getAmount());
+
+        return khaltiResponse;
     }
 
+    // Khalti callback: credit once, only the amount we asked for.
     @Transactional
     public String verifyAndCredit(String pidx) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Key " + secretKey);
+        // Lock: parallel callbacks for the same pidx wait here.
+        Transaction topUp = transactionRepository.findByPidxForUpdate(pidx)
+                .orElseThrow(() -> new MeroPayException(ErrorCode.PAYMENT_NOT_FOUND));
 
-        String body = "{\"pidx\":\"" + pidx + "\"}";
-        HttpEntity<String> entity = new HttpEntity<>(body, headers);
+        // Already credited: do nothing.
+        if (topUp.getStatus() == TransactionStatus.SUCCESS) {
+            return "Top-up already processed. Amount: Rs. " + topUp.getAmount();
+        }
+        if (topUp.getStatus() != TransactionStatus.PENDING) {
+            throw new MeroPayException(ErrorCode.PAYMENT_NOT_COMPLETED);
+        }
 
-        KhaltiVerifyResponse verifyResponse;
+        // Don't trust the callback URL; ask Khalti.
+        KhaltiVerifyResponse verifyResponse = lookupAtKhalti(pidx);
+
+        if (verifyResponse == null || !"Completed".equals(verifyResponse.getStatus())) {
+            throw new MeroPayException(ErrorCode.PAYMENT_NOT_COMPLETED);
+        }
+
+        // Paid amount must match what we asked for.
+        long expectedPaisa = topUp.getAmount().movePointRight(2).longValueExact();
+        if (verifyResponse.getAmount() == null || verifyResponse.getAmount() != expectedPaisa) {
+            log.error("Khalti amount mismatch for pidx={}: expected {} paisa, got {}",
+                    pidx, expectedPaisa, verifyResponse.getAmount());
+            throw new MeroPayException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
+        }
+
+        // Lock wallet and credit our saved amount.
+        Wallet wallet = walletRepository.findByIdForUpdate(topUp.getReceiverWallet().getId())
+                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
+        wallet.setBalance(wallet.getBalance().add(topUp.getAmount()));
+
+        topUp.setStatus(TransactionStatus.SUCCESS);
+        topUp.setRemarks("Khalti top-up (Khalti txn: " + verifyResponse.getTransactionId() + ")");
+
+        log.info("Wallet credited via Khalti: {} amount: {} pidx={}",
+                wallet.getWalletNumber(), topUp.getAmount(), pidx);
+
+        return "Wallet topped up successfully. Amount: Rs. " + topUp.getAmount();
+    }
+
+    private KhaltiVerifyResponse lookupAtKhalti(String pidx) {
+        // Map keeps the JSON safe.
+        HttpEntity<Map<String, String>> entity =
+                new HttpEntity<>(Map.of("pidx", pidx), khaltiHeaders());
         try {
-            ResponseEntity<KhaltiVerifyResponse> response = restTemplate.postForEntity(
-                    verifyUrl, entity, KhaltiVerifyResponse.class);
-            verifyResponse = response.getBody();
+            return restTemplate.postForEntity(verifyUrl, entity, KhaltiVerifyResponse.class)
+                    .getBody();
         } catch (Exception e) {
             log.error("Khalti verify failed: {}", e.getMessage());
             throw new MeroPayException(ErrorCode.TRANSACTION_FAILED,
                     "Payment verification failed");
         }
-
-        if (verifyResponse == null || !"Completed".equals(verifyResponse.getStatus())) {
-            throw new MeroPayException(ErrorCode.TRANSACTION_FAILED,
-                    "Payment not completed");
-        }
-
-        // Find wallet from transaction reference
-        // For simplicity using a system wallet as sender for top-ups
-        Wallet wallet = walletRepository.findAll().stream()
-                .filter(w -> w.getWalletNumber().equals(
-                        extractWalletFromPidx(pidx)))
-                .findFirst()
-                .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
-
-        BigDecimal amount = BigDecimal.valueOf(verifyResponse.getAmount())
-                .divide(BigDecimal.valueOf(100));
-
-        wallet.setBalance(wallet.getBalance().add(amount));
-        walletRepository.save(wallet);
-
-        Transaction transaction = Transaction.builder()
-                .senderWallet(wallet)
-                .receiverWallet(wallet)
-                .amount(amount)
-                .type(TransactionType.TOP_UP)
-                .status(TransactionStatus.SUCCESS)
-                .remarks("Khalti top-up")
-                .referenceNumber("TOPUP" + verifyResponse.getTransactionId())
-                .build();
-
-        transactionRepository.save(transaction);
-        log.info("Wallet credited via Khalti: {} amount: {}",
-                wallet.getWalletNumber(), amount);
-
-        return "Wallet topped up successfully. Amount: Rs. " + amount;
     }
 
-    private String extractWalletFromPidx(String pidx) {
-        return pidx;
+    private HttpHeaders khaltiHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Authorization", "Key " + secretKey);
+        return headers;
+    }
+
+    private void markFailed(Transaction topUp) {
+        topUp.setStatus(TransactionStatus.FAILED);
+        transactionRepository.save(topUp);
     }
 }
