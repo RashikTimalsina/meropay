@@ -60,6 +60,14 @@ class AuthServiceLoginTest {
     }
 
     @Test
+    @DisplayName("password longer than 72 bytes at login -> 401 Invalid credentials (#9)")
+    void tooLongPassword_isInvalidCredentials() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user(true)));
+
+        assertInvalidCredentials(login("a".repeat(100)));
+    }
+
+    @Test
     @DisplayName("disabled account -> 401 Invalid credentials")
     void disabledUser_isInvalidCredentials() {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user(false)));

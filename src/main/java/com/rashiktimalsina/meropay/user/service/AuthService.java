@@ -19,6 +19,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,11 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        // BCrypt can only hash 72 bytes; Nepali letters are 3 bytes tho
+        if (request.getPassword().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new MeroPayException(ErrorCode.VALIDATION_FAILED, "Password is too long");
+        }
+
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new MeroPayException(ErrorCode.USER_ALREADY_EXISTS,
                     "Email already registered");
