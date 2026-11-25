@@ -20,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -38,7 +40,9 @@ public class AdminService {
 
     // Threshold for fraud detection — transactions above this are flagged
     private static final BigDecimal FRAUD_THRESHOLD = new BigDecimal("50000");
-    private static final int HIGH_FREQUENCY_THRESHOLD = 10;
+    private static final long HIGH_FREQUENCY_THRESHOLD = 10;
+    private static final Duration HIGH_FREQUENCY_WINDOW = Duration.ofHours(24);
+    private static final Duration LARGE_TRANSACTION_WINDOW = Duration.ofDays(30);
 
     public Page<UserResponse> getAllUsers(Pageable pageable) {
         return userRepository.findAll(pageable)
@@ -91,9 +95,9 @@ public class AdminService {
     // Fraud Detection — large amount transactions
     @Transactional(readOnly = true)
     public List<TransactionResponse> flaggedLargeTransactions() {
-        return transactionRepository.findAll().stream()
-                .filter(t -> t.getAmount().compareTo(FRAUD_THRESHOLD) >= 0)
-                .filter(t -> t.getStatus() == TransactionStatus.SUCCESS)
+        LocalDateTime since = LocalDateTime.now().minus(LARGE_TRANSACTION_WINDOW);
+        return transactionRepository
+                .findLargeSince(FRAUD_THRESHOLD, TransactionStatus.SUCCESS, since).stream()
                 .map(this::mapTransactionToResponse)
                 .toList();
     }
@@ -101,14 +105,8 @@ public class AdminService {
     // Fraud Detection — high frequency transactions per wallet
     @Transactional(readOnly = true)
     public List<WalletResponse> flaggedHighFrequencyWallets() {
-        return walletRepository.findAll().stream()
-                .filter(wallet -> {
-                    long count = transactionRepository.findAll().stream()
-                            .filter(t -> t.getSenderWallet().getId()
-                                    .equals(wallet.getId()))
-                            .count();
-                    return count >= HIGH_FREQUENCY_THRESHOLD;
-                })
+        LocalDateTime since = LocalDateTime.now().minus(HIGH_FREQUENCY_WINDOW);
+        return walletRepository.findBusySendersSince(since, HIGH_FREQUENCY_THRESHOLD).stream()
                 .map(this::mapWalletToResponse)
                 .toList();
     }
