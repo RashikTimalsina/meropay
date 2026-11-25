@@ -48,4 +48,6 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Transaction t WHERE t.pidx = :pidx")
     Optional<Transaction> findByPidxForUpdate(String pidx);
+
+    Optional<Transaction> findByPidx(String pidx);
 }

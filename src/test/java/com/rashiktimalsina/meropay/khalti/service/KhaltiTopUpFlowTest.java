@@ -18,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -31,8 +32,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -159,6 +162,28 @@ class KhaltiTopUpFlowTest {
         assertThrows(MeroPayException.class, () -> khaltiService.verifyAndCredit("someone-elses-pidx"));
 
         assertBalance("0.00");
+    }
+
+    @Test
+    @DisplayName("Khalti lookup runs with no DB transaction open (#10)")
+    void khaltiLookup_runsOutsideDbTransaction() {
+        initiateTopUp("100.00");
+        KhaltiVerifyResponse lookup = new KhaltiVerifyResponse();
+        lookup.setPidx(PIDX);
+        lookup.setStatus("Completed");
+        lookup.setAmount(10000L);
+        AtomicBoolean txOpenDuringHttpCall = new AtomicBoolean();
+        when(restTemplate.postForEntity(anyString(), any(), eq(KhaltiVerifyResponse.class)))
+                .thenAnswer(call -> {
+                    txOpenDuringHttpCall.set(TransactionSynchronizationManager.isActualTransactionActive());
+                    return ResponseEntity.ok(lookup);
+                });
+
+        khaltiService.verifyAndCredit(PIDX);
+
+        assertFalse(txOpenDuringHttpCall.get(),
+                "DB transaction (and row lock + connection) was held while waiting for Khalti");
+        assertBalance("100.00");
     }
 
     // ---------- helpers ----------

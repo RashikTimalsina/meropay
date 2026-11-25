@@ -17,7 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
@@ -37,6 +37,7 @@ public class KhaltiService {
     private final WalletRepository walletRepository;
     private final TransactionRepository transactionRepository;
     private final RestTemplate restTemplate;
+    private final TransactionTemplate transactionTemplate;
 
     @Value("${khalti.secret-key}")
     private String secretKey;
@@ -110,22 +111,36 @@ public class KhaltiService {
     }
 
     // Khalti callback: credit once, only the amount we asked for.
-    @Transactional
     public String verifyAndCredit(String pidx) {
+        // Quick check without a lock: unknown or finished payments never reach Khalti.
+        Transaction found = transactionRepository.findByPidx(pidx)
+                .orElseThrow(() -> new MeroPayException(ErrorCode.PAYMENT_NOT_FOUND));
+        if (found.getStatus() == TransactionStatus.SUCCESS) {
+            return "Top-up already processed. Amount: Rs. " + found.getAmount();
+        }
+        if (found.getStatus() != TransactionStatus.PENDING) {
+            throw new MeroPayException(ErrorCode.PAYMENT_NOT_COMPLETED);
+        }
+
+        // Don't trust the callback URL; ask Khalti, with no DB transaction open.
+        KhaltiVerifyResponse verifyResponse = lookupAtKhalti(pidx);
+
+        // Short DB transaction: lock, check again, credit.
+        return transactionTemplate.execute(status -> credit(pidx, verifyResponse));
+    }
+
+    private String credit(String pidx, KhaltiVerifyResponse verifyResponse) {
         // Lock: parallel callbacks for the same pidx wait here.
         Transaction topUp = transactionRepository.findByPidxForUpdate(pidx)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.PAYMENT_NOT_FOUND));
 
-        // Already credited: do nothing.
+        // Already credited by a parallel callback: do nothing.
         if (topUp.getStatus() == TransactionStatus.SUCCESS) {
             return "Top-up already processed. Amount: Rs. " + topUp.getAmount();
         }
         if (topUp.getStatus() != TransactionStatus.PENDING) {
             throw new MeroPayException(ErrorCode.PAYMENT_NOT_COMPLETED);
         }
-
-        // Don't trust the callback URL; ask Khalti.
-        KhaltiVerifyResponse verifyResponse = lookupAtKhalti(pidx);
 
         if (verifyResponse == null || !"Completed".equals(verifyResponse.getStatus())) {
             throw new MeroPayException(ErrorCode.PAYMENT_NOT_COMPLETED);
