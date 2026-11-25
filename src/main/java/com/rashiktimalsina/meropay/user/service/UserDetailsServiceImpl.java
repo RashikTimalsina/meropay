@@ -1,7 +1,5 @@
 package com.rashiktimalsina.meropay.user.service;
 
-import com.rashiktimalsina.meropay.common.exception.ErrorCode;
-import com.rashiktimalsina.meropay.common.exception.MeroPayException;
 import com.rashiktimalsina.meropay.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -23,6 +21,6 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         return userRepository.findByEmail(email)
-                .orElseThrow(() -> new MeroPayException(ErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
     }
 }

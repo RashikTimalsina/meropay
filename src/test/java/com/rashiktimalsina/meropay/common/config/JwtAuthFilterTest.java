@@ -14,6 +14,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -59,6 +60,20 @@ class JwtAuthFilterTest {
         jwtAuthFilter.doFilter(requestWithToken(), new MockHttpServletResponse(), new MockFilterChain());
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    @DisplayName("token for a deleted user -> request continues without login, no crash (#8)")
+    void deletedUser_withValidToken_isNotAuthenticated() throws Exception {
+        when(jwtUtil.extractUsername(TOKEN)).thenReturn(EMAIL);
+        when(userDetailsService.loadUserByUsername(EMAIL))
+                .thenThrow(new UsernameNotFoundException("User not found"));
+        MockFilterChain chain = new MockFilterChain();
+
+        jwtAuthFilter.doFilter(requestWithToken(), new MockHttpServletResponse(), chain);
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertNotNull(chain.getRequest(), "filter chain must continue");
     }
 
     private User buildUser(boolean enabled) {
