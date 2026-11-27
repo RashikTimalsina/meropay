@@ -9,6 +9,7 @@ import com.rashiktimalsina.meropay.user.dto.RegisterRequest;
 import com.rashiktimalsina.meropay.user.entity.Role;
 import com.rashiktimalsina.meropay.user.entity.User;
 import com.rashiktimalsina.meropay.user.repository.UserRepository;
+import com.rashiktimalsina.meropay.user.util.EmailNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -38,7 +39,9 @@ public class AuthService {
             throw new MeroPayException(ErrorCode.VALIDATION_FAILED, "Password is too long");
         }
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = EmailNormalizer.normalize(request.getEmail());   // "Ram@Test.com " -> "ram@test.com"
+
+        if (userRepository.existsByEmail(email)) {
             throw new MeroPayException(ErrorCode.USER_ALREADY_EXISTS,
                     "Email already registered");
         }
@@ -50,7 +53,7 @@ public class AuthService {
 
         User user = User.builder()
                 .fullName(request.getFullName())
-                .email(request.getEmail())
+                .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .phoneNumber(request.getPhoneNumber())
                 .role(Role.ROLE_USER)
@@ -70,10 +73,11 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
+        String email = EmailNormalizer.normalize(request.getEmail());
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
-                            request.getEmail(),
+                            email,
                             request.getPassword()
                     )
             );
@@ -81,7 +85,7 @@ public class AuthService {
             throw new MeroPayException(ErrorCode.INVALID_CREDENTIALS);
         }
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.USER_NOT_FOUND));
 
         String token = jwtUtil.generateToken(user);
