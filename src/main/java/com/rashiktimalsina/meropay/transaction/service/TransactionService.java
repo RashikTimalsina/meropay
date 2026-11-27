@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -29,8 +30,9 @@ public class TransactionService {
     private final WalletRepository walletRepository;
 
     @Transactional
-    public TransactionResponse transfer(String senderEmail, TransferRequest request) {
+    public TransactionResponse transfer(String senderEmail, TransferRequest request, String idempotencyKey) {
         validateMoneyScale(request.getAmount());
+        validateIdempotencyKey(idempotencyKey);
 
         Long senderId = walletRepository.findIdByUserEmail(senderEmail)
                 .orElseThrow(() -> new MeroPayException(ErrorCode.WALLET_NOT_FOUND));
@@ -51,6 +53,13 @@ public class TransactionService {
 
         Wallet senderWallet = senderId.equals(firstLocked.getId()) ? firstLocked : secondLocked;
         Wallet receiverWallet = senderWallet == firstLocked ? secondLocked : firstLocked;
+
+        // Checked after the lock, so a parallel retry waits and then sees the first transfer
+        Optional<Transaction> earlier = transactionRepository
+                .findBySenderWalletIdAndIdempotencyKey(senderId, idempotencyKey);
+        if (earlier.isPresent()) {
+            return replay(earlier.get(), request, receiverId);
+        }
 
         if (!senderWallet.isActive()) {
             throw new MeroPayException(ErrorCode.WALLET_INACTIVE,
@@ -81,6 +90,7 @@ public class TransactionService {
                 .status(TransactionStatus.SUCCESS)
                 .remarks(request.getRemarks())
                 .referenceNumber(generateReference())
+                .idempotencyKey(idempotencyKey)
                 .build();
 
         transactionRepository.save(transaction);
@@ -100,6 +110,24 @@ public class TransactionService {
         return transactionRepository
                 .findAllByWalletId(wallet.getId(), pageable)
                 .map(this::mapToResponse);
+    }
+
+    // Same key = same transfer: return the first result, never move money again.
+    private TransactionResponse replay(Transaction earlier, TransferRequest request, Long receiverId) {
+        boolean sameTransfer = earlier.getAmount().compareTo(request.getAmount()) == 0
+                && earlier.getReceiverWallet().getId().equals(receiverId);
+        if (!sameTransfer) {
+            throw new MeroPayException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        }
+        log.info("Duplicate transfer request ignored: {}", earlier.getReferenceNumber());
+        return mapToResponse(earlier);
+    }
+
+    private void validateIdempotencyKey(String key) {
+        if (key == null || key.isBlank() || key.length() > 64) {
+            throw new MeroPayException(ErrorCode.VALIDATION_FAILED,
+                    "Idempotency-Key header must be 1 to 64 characters");
+        }
     }
 
     private void validateMoneyScale(BigDecimal amount) {

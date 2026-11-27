@@ -57,6 +57,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     Optional<Transaction> findByPidx(String pidx);
 
+    Optional<Transaction> findBySenderWalletIdAndIdempotencyKey(Long senderWalletId, String idempotencyKey);
+
     // Admin list: load both wallets in the same query (no N+1).
     @Override
     @EntityGraph(attributePaths = {"senderWallet", "receiverWallet"})

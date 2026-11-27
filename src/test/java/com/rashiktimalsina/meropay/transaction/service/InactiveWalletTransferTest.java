@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -65,7 +66,7 @@ class InactiveWalletTransferTest {
         freeze(sender);
 
         MeroPayException ex = assertThrows(MeroPayException.class,
-                () -> transactionService.transfer("sender@test.com", transferOf("50.00")));
+                () -> transactionService.transfer("sender@test.com", transferOf("50.00"), UUID.randomUUID().toString()));
 
         assertEquals(ErrorCode.WALLET_INACTIVE, ex.getErrorCode());
         assertNoMoneyMoved();
@@ -77,7 +78,7 @@ class InactiveWalletTransferTest {
         freeze(receiver);
 
         MeroPayException ex = assertThrows(MeroPayException.class,
-                () -> transactionService.transfer("sender@test.com", transferOf("50.00")));
+                () -> transactionService.transfer("sender@test.com", transferOf("50.00"), UUID.randomUUID().toString()));
 
         assertEquals(ErrorCode.WALLET_INACTIVE, ex.getErrorCode());
         assertNoMoneyMoved();
@@ -89,7 +90,7 @@ class InactiveWalletTransferTest {
         freeze(sender);
         unfreeze(sender);
 
-        transactionService.transfer("sender@test.com", transferOf("50.00"));
+        transactionService.transfer("sender@test.com", transferOf("50.00"), UUID.randomUUID().toString());
 
         assertEquals(0, balanceOf(sender).compareTo(new BigDecimal("50.00")));
         assertEquals(0, balanceOf(receiver).compareTo(new BigDecimal("50.00")));
