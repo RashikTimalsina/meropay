@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -75,7 +76,7 @@ class TransferConcurrencyTest {
 
         runInParallel(THREADS, i -> {
             try {
-                transactionService.transfer("sender@test.com", transferTo(receiver, "20.00"));
+                transactionService.transfer("sender@test.com", transferTo(receiver, "20.00"), UUID.randomUUID().toString());
                 succeeded.incrementAndGet();
             } catch (MeroPayException e) {
                 if (e.getErrorCode() == ErrorCode.INSUFFICIENT_BALANCE) {
@@ -104,9 +105,9 @@ class TransferConcurrencyTest {
 
         runInParallel(THREADS, i -> {
             if (i % 2 == 0) {
-                transactionService.transfer("a@test.com", transferTo(b, "10.00"));
+                transactionService.transfer("a@test.com", transferTo(b, "10.00"), UUID.randomUUID().toString());
             } else {
-                transactionService.transfer("b@test.com", transferTo(a, "10.00"));
+                transactionService.transfer("b@test.com", transferTo(a, "10.00"), UUID.randomUUID().toString());
             }
         });
 

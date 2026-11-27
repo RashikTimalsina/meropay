@@ -117,6 +117,15 @@ class ClientErrorResponsesTest {
     }
 
     @Test
+    @DisplayName("transfer without Idempotency-Key header -> 400 (#12)")
+    void transferWithoutIdempotencyKey_is400() throws Exception {
+        mvc.perform(post("/api/v1/transactions/transfer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"receiverWalletNumber\":\"MPWALLET002\",\"amount\":100}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("wrong HTTP method -> 405")
     void wrongMethod_is405() throws Exception {
         mvc.perform(delete("/api/v1/auth/login"))

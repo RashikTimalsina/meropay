@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -59,7 +60,7 @@ class TransferAmountPrecisionTest {
     @DisplayName("transfer of 1.005: total money in the system must not change")
     void threeDecimalTransfer_doesNotCreateMoney() {
         try {
-            transactionService.transfer("sender@test.com", transferOf("1.005"));
+            transactionService.transfer("sender@test.com", transferOf("1.005"), UUID.randomUUID().toString());
         } catch (MeroPayException ignored) {
 
         }
@@ -74,7 +75,7 @@ class TransferAmountPrecisionTest {
     @DisplayName("service rejects more than 2 decimals even when called without @Valid")
     void threeDecimalTransfer_isRejectedByService() {
         MeroPayException ex = assertThrows(MeroPayException.class,
-                () -> transactionService.transfer("sender@test.com", transferOf("1.005")));
+                () -> transactionService.transfer("sender@test.com", transferOf("1.005"), UUID.randomUUID().toString()));
 
         assertEquals(ErrorCode.INVALID_AMOUNT, ex.getErrorCode());
         assertEquals(0, transactionRepository.count(), "no transaction must be saved");
@@ -83,8 +84,8 @@ class TransferAmountPrecisionTest {
     @Test
     @DisplayName("up to 2 decimals still works")
     void twoDecimalTransfer_works() {
-        transactionService.transfer("sender@test.com", transferOf("1.50"));
-        transactionService.transfer("sender@test.com", transferOf("1.5"));
+        transactionService.transfer("sender@test.com", transferOf("1.50"), UUID.randomUUID().toString());
+        transactionService.transfer("sender@test.com", transferOf("1.5"), UUID.randomUUID().toString());
 
         assertEquals(0, balanceOf(sender).compareTo(new BigDecimal("97.00")));
         assertEquals(0, balanceOf(receiver).compareTo(new BigDecimal("3.00")));

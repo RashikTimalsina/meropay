@@ -8,7 +8,10 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "transactions")
+// One key per sender: a retry with the same key cannot create a second transfer.
+@Table(name = "transactions", uniqueConstraints = @UniqueConstraint(
+        name = "uk_transaction_sender_idempotency_key",
+        columnNames = {"sender_wallet_id", "idempotency_key"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -44,6 +47,10 @@ public class Transaction {
 
     @Column(nullable = false, unique = true)
     private String referenceNumber;
+
+    // client-sent key that makes retries safe
+    @Column(length = 64)
+    private String idempotencyKey;
 
     // khalti payment id
     @Column(unique = true)

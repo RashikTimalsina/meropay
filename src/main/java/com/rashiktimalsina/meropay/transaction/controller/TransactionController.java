@@ -24,9 +24,10 @@ public class TransactionController {
     @PostMapping("/transfer")
     public ResponseEntity<ApiResponse<TransactionResponse>> transfer(
             @AuthenticationPrincipal UserDetails userDetails,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
         TransactionResponse response = transactionService
-                .transfer(userDetails.getUsername(), request);
+                .transfer(userDetails.getUsername(), request, idempotencyKey);
         return ResponseEntity.ok(
                 ApiResponse.success("Transfer successful", response));
     }
